@@ -1,3 +1,4 @@
 export * from './Line';
-export * from './ArtistLeaderBoard';
-export * from './ArtistSocialMedia';
+export * from './ErrorView';
+export * from './VideoCard';
+export * from './YouTubePlayer';

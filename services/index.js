@@ -1,5 +1,2 @@
-export * from './axios.service';
-export * from './album';
-export * from './artist';
-export * from './search';
-export * from './song';
+export * from './music';
+export * from './youtube';

@@ -1,140 +1,123 @@
+import {useNavigation} from '@react-navigation/native';
+import {useState} from 'react';
 import {
   ActivityIndicator,
-  Animated,
-  Dimensions,
   ImageBackground,
+  Pressable,
   StatusBar,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-import { useEffect, useState } from 'react';
-import Video from 'react-native-video';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import Icon from 'react-native-vector-icons/Ionicons';
 
-import imageTom from '../../content/TomMacDonald.jpg';
-import { playlist } from '../../content';
+import imageTom from '../../assets/TomMacDonald.jpg';
+import {ErrorView, YouTubePlayer} from '../../components';
+import {videoFeeds} from '../../configs';
+import {useLibrary, useVideos} from '../../hooks';
 
-const randomVideo = { index: Math.floor(Math.random() * playlist.length) };
+const popular = videoFeeds.find(({key}) => key === 'popular');
+
+const Button = ({icon, title, onPress}) => (
+  <Pressable onPress={onPress} style={styles.button}>
+    <Icon size={24} name={icon} color={'lightgray'} />
+    <Text style={styles.button_text}>{title}</Text>
+  </Pressable>
+);
 
 export const Home = () => {
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
+  const {addToHistory} = useLibrary();
+  const {videos, isLoading, error, reload} = useVideos(popular.playlistId);
+  // A random starting point; "next" then walks through the list.
+  const [position, setPosition] = useState(() =>
+    Math.floor(Math.random() * 1000),
+  );
 
-  const [video, setVideo] = useState(randomVideo);
-  const [isPreloading, setIsPreloading] = useState(false);
+  const video = videos.length ? videos[position % videos.length] : null;
+  const next = () => setPosition(value => value + 1);
 
-  const animatedValue1 = new Animated.Value(0);
-  const animatedValue2 = new Animated.Value(0);
-  const animatedVideo = new Animated.Value(1.1);
+  return (
+    <ImageBackground
+      source={imageTom}
+      style={styles.container}
+      imageStyle={styles.background}>
+      <StatusBar backgroundColor={'black'} barStyle={'light-content'} />
+      <Text style={[styles.name, {marginTop: insets.top + 30}]}>
+        Tom MacDonald
+      </Text>
 
-  const animateText = () => {
-    return Animated.loop(Animated.sequence([Animated.timing(animatedValue1, {
-      toValue: 1, duration: 2000, delay: 2000, useNativeDriver: true,
-    }), Animated.timing(animatedValue1, {
-      toValue: 0, duration: 2000, useNativeDriver: true,
-    }), Animated.timing(animatedValue2, {
-      toValue: 1, duration: 2000, delay: 2000, useNativeDriver: true,
-    }), Animated.timing(animatedValue2, {
-      toValue: 0, duration: 2000, useNativeDriver: true,
-    })]), {
-      iterations: -1,
-    }).start();
-  };
-
-  const animateVideo = () => {
-    return Animated.loop(Animated.sequence([Animated.timing(animatedVideo, {
-      toValue: 0.9, duration: 3000, useNativeDriver: true,
-    }), Animated.timing(animatedVideo, {
-      toValue: 1.1, duration: 3000, useNativeDriver: true,
-    })]), { iterations: -1 }).start();
-  };
-
-  useEffect(() => {
-  }, [animateText(), animateVideo()]);
-
-  return (<View>
-    <StatusBar backgroundColor={'black'} />
-
-    <ImageBackground source={imageTom}
-                     imageStyle={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-      {isPreloading && (<View>
-        <ActivityIndicator animating color={'white'} size={'large'} style={styles.indicator} />
-        <Text style={styles.text}>Tom MacDonald</Text>
-      </View>)}
-
-      <TouchableOpacity activeOpacity={0.5}
-                        onPress={() => {
-                          if (video.index < playlist.length - 1) {
-                            setVideo(prevState => {
-                              return { ...prevState, index: Math.floor(Math.random() * playlist.length) };
-                            });
-                          } else {
-                            setVideo(prevState => {
-                              return { ...prevState, index: 0 };
-                            });
-                          }
-                        }}
-                        onLongPress={() => navigation.navigate('Transition')}
-      >
-        <Animated.View style={[{ transform: [{ scale: animatedVideo }] }]}>
-          <Video source={playlist[video.index]}
-                 style={styles.backgroundVideo}
-                 resizeMode={'cover'}
-                 playInBackground={false}
-            // muted
-
-                 onLoadStart={() => setIsPreloading(true)}
-                 onReadyForDisplay={() => setIsPreloading(false)}
-                 onEnd={() => {
-                   if (video.index < playlist.length - 1) {
-                     setVideo(prevState => {
-                       return { ...prevState, index: Math.floor(Math.random() * playlist.length) };
-                     });
-                   } else {
-                     setVideo(prevState => {
-                       return { ...prevState, index: 0 };
-                     });
-                   }
-                 }}
+      <View style={styles.player}>
+        {video ? (
+          <>
+            <YouTubePlayer
+              videoId={video.id}
+              onPlay={() => addToHistory(video)}
+              onEnd={next}
+            />
+            <Text style={styles.title} numberOfLines={2}>
+              {video.title}
+            </Text>
+          </>
+        ) : isLoading ? (
+          <ActivityIndicator size={'large'} color={'white'} />
+        ) : (
+          <ErrorView
+            message={error ? 'Could not load the videos' : 'No videos found'}
+            onRetry={reload}
           />
-        </Animated.View>
+        )}
+      </View>
 
-        {isPreloading !== true && <View style={styles.tips}>
-          <Animated.Text style={[styles.text1, { transform: [{ scale: animatedValue1 }] }]}>
-            Touch > Change Video
-          </Animated.Text>
-
-          <Animated.Text style={[styles.text2, { transform: [{ scale: animatedValue2 }] }]}>
-            Long Touch > Show Info
-          </Animated.Text>
-        </View>}
-
-      </TouchableOpacity>
-
+      <View style={[styles.buttons, {marginBottom: insets.bottom + 30}]}>
+        {video && (
+          <Button icon={'play-skip-forward'} title={'Next'} onPress={next} />
+        )}
+        <Button
+          icon={'logo-youtube'}
+          title={'Videos'}
+          onPress={() => navigation.navigate('Videos')}
+        />
+        <Button
+          icon={'menu'}
+          title={'Menu'}
+          onPress={() => navigation.navigate('Transition')}
+        />
+      </View>
     </ImageBackground>
-  </View>);
+  );
 };
+
 const styles = StyleSheet.create({
-  backgroundVideo: {
-    height: Dimensions.get('window').height, width: Dimensions.get('window').width, opacity: 0.7, borderRadius: 15,
-  }, text: {
-    position: 'absolute',
-    top: Dimensions.get('window').height / 2.6,
-    alignSelf: 'center',
-    fontWeight: 'bold',
-    color: 'white',
-    fontSize: 40,
-  }, tips: {
-    height: Dimensions.get('window').height / 1.7, justifyContent: 'space-between',
-
-    position: 'absolute', left: 0, right: 0, top: Dimensions.get('window').height / 5,
-  }, text1: {
-    textAlign: 'center', fontFamily: 'serif', fontSize: 20, color: 'lightyellow', textTransform: 'uppercase',
-  }, text2: {
-    textAlign: 'center', fontFamily: 'serif', fontSize: 20, color: 'lightblue', textTransform: 'uppercase',
-  }, indicator: {
-    position: 'absolute', top: Dimensions.get('window').height / 2.2, left: '45%',
+  container: {
+    flex: 1,
+    backgroundColor: '#000',
+    justifyContent: 'space-between',
   },
+  background: {opacity: 0.35},
+  name: {
+    color: 'white',
+    fontSize: 36,
+    fontWeight: 'bold',
+    textAlign: 'center',
+  },
+  player: {minHeight: 280, justifyContent: 'center'},
+  title: {
+    color: 'white',
+    fontSize: 18,
+    textAlign: 'center',
+    paddingHorizontal: 15,
+    paddingTop: 12,
+  },
+  buttons: {flexDirection: 'row', justifyContent: 'space-evenly'},
+  button: {
+    minWidth: 100,
+    alignItems: 'center',
+    backgroundColor: '#000',
+    borderRadius: 10,
+    padding: 12,
+  },
+  button_text: {color: 'white', marginTop: 4, textTransform: 'uppercase'},
 });
-

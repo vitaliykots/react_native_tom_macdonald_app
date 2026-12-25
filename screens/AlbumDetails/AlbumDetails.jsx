@@ -15,33 +15,45 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/SimpleLineIcons';
 import { useEffect, useState } from 'react';
 
-import { albumService, artistService } from '../../services';
+import { ErrorView } from '../../components';
+import { musicService } from '../../services';
 
 export const AlbumDetails = () => {
 
   const [album, setAlbum] = useState(null);
   const [tracks, setTracks] = useState([]);
-  let [albums, setAlbums] = useState([]);
+  const [albums, setAlbums] = useState([]);
+  const [error, setError] = useState(null);
 
   const navigation = useNavigation();
   const { params } = useRoute();
   const { albumId } = params;
 
+  const load = () => {
+    setError(null);
+    musicService.getAlbum(albumId).then(({ album: details, songs }) => {
+      setAlbum(details);
+      setTracks(songs);
+    }).catch(setError);
+    // The list of other albums is optional, the screen works without it.
+    musicService.getAlbums().then(list => setAlbums(
+      list.filter(value => value.id !== albumId).sort(() => Math.random() - 0.5).slice(0, 10),
+    )).catch(() => {});
+  };
+
   useEffect(() => {
-    albumService.getDetails(albumId).then(({ data }) => setAlbum(data.album));
-    albumService.getSongs(albumId).then(({ data }) => setTracks(data.album_appearances));
-    artistService.getAlbums(1191624).then(({ data }) => setAlbums(data.albums));
+    load();
     LogBox.ignoreLogs(['VirtualizedLists should never be nested']);
   }, [albumId]);
 
-  const date = new Date(album?.release_date);
+  const date = new Date(album?.releaseDate);
   const fullDate = date.toLocaleString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
   const Track = ({ song }) => {
     return (
       <View>
         <Pressable style={styles.track_container}
                    onPress={() => navigation.navigate('TrackDetails', { trackId: song.id })}>
-          <Image source={{ uri: song.song_art_image_thumbnail_url }} style={styles.track_image} />
+          <Image source={{ uri: song.thumbnail }} style={styles.track_image} />
 
           <View style={styles.text}>
             {song.title.length > 19 ? (
@@ -50,11 +62,11 @@ export const AlbumDetails = () => {
               (
                 <Text style={{ fontSize: 17, color: 'white' }}>{song.title}</Text>
               )}
-            {song.artist_names.length > 29 ? (
-                <Text style={{ fontSize: 16, color: 'gray' }}>{song.artist_names.slice(0, 29)}...) </Text>
+            {song.artist.length > 29 ? (
+                <Text style={{ fontSize: 16, color: 'gray' }}>{song.artist.slice(0, 29)}... </Text>
               ) :
               (
-                <Text style={{ fontSize: 16, color: 'gray' }}>{song.artist_names} </Text>
+                <Text style={{ fontSize: 16, color: 'gray' }}>{song.artist}</Text>
               )
             }
           </View>
@@ -70,7 +82,7 @@ export const AlbumDetails = () => {
     return (
       <Pressable onPress={() => navigation.push('AlbumDetails', { albumId: album.id })}
                  style={{ marginRight: 20, marginBottom: 20 }}>
-        <Image source={{ uri: album.cover_art_thumbnail_url }} style={{ width: 120, height: 120 }} />
+        <Image source={{ uri: album.thumbnail }} style={{ width: 120, height: 120 }} />
 
         <View>
           {album.name.length > 15 ? (
@@ -78,18 +90,17 @@ export const AlbumDetails = () => {
           ) : (
             <Text style={styles.album_name}>{album.name}</Text>
           )}
-          <Text style={{ fontSize: 15, fontWeight: 'bold', color: 'gray' }}>{album.artist.name}</Text>
+          <Text style={{ fontSize: 15, fontWeight: 'bold', color: 'gray' }}>{album.artist}</Text>
         </View>
 
       </Pressable>
     );
   };
-  albums = albums?.filter(value => value.id !== album?.id).splice(Math.floor(Math.random() * 12) + 1, 10);
-
-  const hashs_tags = [album?.artist.name, album?.name, album?._type];
-  for (const { song } of tracks) {
-    hashs_tags.push(song.title);
+  if (error) {
+    return <ErrorView message={'Could not load the album'} onRetry={load} />;
   }
+
+  const hashs_tags = [album?.artist, album?.name, ...tracks.map(({ title }) => title)];
 
   return (
     album ? (
@@ -97,12 +108,12 @@ export const AlbumDetails = () => {
         <View style={styles.header}>
 
           <Pressable onPress={() => Linking.openURL(album.url)}>
-            <Image source={{ uri: album.cover_art_url }} style={styles.image} />
+            <Image source={{ uri: album.image }} style={styles.image} />
           </Pressable>
 
           <View style={styles.info}>
             <Text style={styles.track_name}>{album.name}</Text>
-            <Text style={styles.artist_name}>{album.artist?.name}</Text>
+            <Text style={styles.artist_name}>{album.artist}</Text>
             <Text style={styles.release}>Released {fullDate}</Text>
           </View>
 
@@ -110,21 +121,17 @@ export const AlbumDetails = () => {
 
         <ScrollView horizontal
                     contentContainerStyle={styles.hash_container}>
-          {hashs_tags?.map((hash, index) => <Text onPress={() => Linking.openURL(`https://genius.com/search?q=${hash} Tom MacDonald`)}
+          {hashs_tags?.map((hash, index) => <Text onPress={() => Linking.openURL(`https://genius.com/search?q=${encodeURIComponent(`${hash} Tom MacDonald`)}`)}
                                                   key={index} style={styles.hash_tags}># {hash}</Text>)}
 
         </ScrollView>
 
-        {tracks.map(({ song }, index) => (<Track song={song} key={index} />))}
+        {tracks.map((song, index) => (<Track song={song} key={index} />))}
 
         {tracks.length !== 0 && (
           <View>
-            <Text style={styles.more_albums}>More albums
-              by {album.artist.name}</Text>
-            <FlatList horizontal data={albums} renderItem={({ item }) => <Album name={item.name}
-                                                                                cover_art_thumbnail_url={item.cover_art_thumbnail_url}
-                                                                                release_date_components={item.release_date_components}
-                                                                                id={item.id} artist={item.artist} />}
+            <Text style={styles.more_albums}>More albums</Text>
+            <FlatList horizontal data={albums} renderItem={({ item }) => <Album {...item} />}
                       contentContainerStyle={{ justifyContent: 'space-between', marginLeft: 10 }} />
           </View>
         )}
@@ -189,6 +196,6 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   info: {
-    marginLeft: 15, justifyContent: 'center', width: 250,
+    marginLeft: 15, justifyContent: 'center', flex: 1,
   },
 });

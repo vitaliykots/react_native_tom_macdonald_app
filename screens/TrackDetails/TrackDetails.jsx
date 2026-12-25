@@ -6,16 +6,17 @@ import {
   Linking,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import RenderHTML from 'react-native-render-html';
 import { useEffect, useState } from 'react';
 
-import { songService } from '../../services';
+import { ErrorView } from '../../components';
+import { videoFeeds } from '../../configs';
+import { musicService, youtubeService } from '../../services';
 
 export const TrackDetails = () => {
 
@@ -23,29 +24,63 @@ export const TrackDetails = () => {
     const { params } = useRoute();
     const { trackId } = params;
 
-    const { width } = useWindowDimensions();
-
     const [track, setTrack] = useState({});
     const [lyrics, setLyrics] = useState(null);
-    const [recommendations, setReccomendations] = useState({});
+    const [recommendations, setReccomendations] = useState([]);
+    const [error, setError] = useState(null);
+    const [lyricsMessage, setLyricsMessage] = useState(null);
+    const [video, setVideo] = useState(null);
 
+    const load = () => {
+      setError(null);
+      musicService.getSong(trackId).then(setTrack).catch(setError);
+      musicService.getMoreSongs(trackId).then(setReccomendations).catch(() => {});
+    };
+
+    useEffect(load, [trackId]);
+
+    // The clip opens in the app when it is among the loaded channel videos.
     useEffect(() => {
-      songService.getDetails(trackId).then(({ data }) => setTrack(data.song));
-      songService.getRecommendations(trackId).then(({ data }) => setReccomendations(data.song_recommendations.recommendations));
-    }, [trackId]);
+      if (!track.title) {
+        return;
+      }
+      const name = track.title.replace(/\s*[([].*/, '').toLowerCase();
+      videoFeeds.filter(({ key }) => key !== 'shorts').forEach(({ playlistId }) =>
+        youtubeService.getVideos(playlistId).then(({ videos }) => {
+          const found = videos.find(({ title }) => title.toLowerCase().includes(`"${name}"`));
+          if (found) {
+            setVideo(found);
+          }
+        }).catch(() => {}));
+    }, [track]);
 
-    const getLyrics = () => songService.getLyrics(trackId).then(({ data }) => setLyrics(data.lyrics.lyrics));
+    const getLyrics = () => {
+      setLyricsMessage(null);
+      musicService.getLyrics(track)
+        .then(text => (text ? setLyrics(text) : setLyricsMessage('No lyrics for this track yet')))
+        .catch(() => setLyricsMessage('Could not load the lyrics'));
+    };
     const hideLyrics = () => setLyrics(null);
 
 
-    const date = new Date(track?.release_date);
+    const date = new Date(track.releaseDate);
     const fullDate = date.toLocaleString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+
+    const fullTitle = `${track.title} by ${track.artist}`;
+    const watch = () => (video
+      ? navigation.navigate('VideoPlayer', { videos: [video], index: 0 })
+      : Linking.openURL(`https://www.youtube.com/results?search_query=${encodeURIComponent(`${track.artist} ${track.title}`)}`).catch(() => {}));
+    const share = () => Share.share({ message: `${fullTitle}\n${track.url}` }).catch(() => {});
+
+    if (error) {
+      return <ErrorView message={'Could not load the track'} onRetry={load} />;
+    }
 
     const Recommended_Track = ({ recommended_song }) => {
       return (
         <View style={styles.child_container}>
           <Pressable onPress={() => navigation.push('TrackDetails', { trackId: recommended_song.id })}>
-            <Image source={{ uri: recommended_song.song_art_image_thumbnail_url }}
+            <Image source={{ uri: recommended_song.thumbnail }}
                    style={{ width: 50, height: 50, alignSelf: 'center' }} />
 
             {recommended_song.title.length > 10 ? (
@@ -63,32 +98,36 @@ export const TrackDetails = () => {
 
     return (
       <>
-        {track.header_image_url ? (
+        {track.image ? (
           <>
             <ScrollView style={{ backgroundColor: '#000' }}>
               <View style={styles.container}>
 
-                <Pressable onPress={() => Linking.openURL(track.apple_music_player_url)}>
-                  <Image source={{ uri: track.header_image_url }} style={styles.image} />
+                <Pressable onPress={() => Linking.openURL(track.url).catch(() => {})}>
+                  <Image source={{ uri: track.image }} style={styles.image} />
                 </Pressable>
 
-                {track.youtube_url ? (<Text onPress={() => Linking.openURL(track.youtube_url)} style={{ color: 'gray' }}>Watch
-                  Video</Text>) : null}
+                <View style={{ flexDirection: 'row' }}>
+                  <Pressable onPress={watch} style={styles.button}>
+                    <Text style={{ color: 'black' }}>{video ? 'WATCH VIDEO' : 'FIND ON YOUTUBE'}</Text>
+                  </Pressable>
+                  <Pressable onPress={share} style={styles.button}><Text style={{ color: 'black' }}>SHARE</Text></Pressable>
+                </View>
 
                 <View style={styles.text}>
-                  <Text style={styles.full_title}>{track.full_title}</Text>
+                  <Text style={styles.full_title}>{fullTitle}</Text>
                   {!lyrics ? (
                       <Pressable onPress={getLyrics} style={styles.button}><Text style={{color: 'black'}}>SHOW LYRICS</Text></Pressable>)
                     : (
                       <Pressable onPress={hideLyrics} style={styles.button}><Text style={{color: 'black'}}>HIDE LYRICS</Text></Pressable>)
                   }
+                  {lyricsMessage && <Text style={{ color: 'orange' }}>{lyricsMessage}</Text>}
                   <View style={{ paddingLeft: 15, paddingRight: 15 }}>
-                    {lyrics?.body && (
-                      <RenderHTML source={lyrics.body} contentWidth={width} baseStyle={{ color: 'lightgray', }} />)}
+                    {lyrics && <Text style={styles.lyrics}>{lyrics}</Text>}
                   </View>
                 </View>
 
-                {!lyrics && track.release_date !== null && (
+                {!lyrics && track.releaseDate && (
                   <Text style={styles.release}>Released {fullDate}</Text>
                 )}
               </View>
@@ -99,9 +138,8 @@ export const TrackDetails = () => {
               <View style={{ height: 110, backgroundColor: '#1A1110' }}>
                 <Text
                   style={styles.recommended_text}>Recommendations</Text>
-                <FlatList data={recommendations}
-                          renderItem={({ item }) => <Recommended_Track recommended_song={item.recommended_song} />}
-                          contentContainerStyle={{ justifyContent: 'space-around', flexDirection: 'row' }} />
+                <FlatList horizontal data={recommendations}
+                          renderItem={({ item }) => <Recommended_Track recommended_song={item} />} />
               </View>
             )}
 
@@ -117,7 +155,7 @@ const styles = StyleSheet.create({
     minHeight: Dimensions.get('window').height - 180,
     position: 'relative',
   }, image: {
-    width: 330, height: 330,
+    width: 250, height: 250, marginTop: 10,
   }, text: {
     marginTop: 5, alignItems: 'center',
   }, button: {
@@ -137,6 +175,7 @@ const styles = StyleSheet.create({
     maxHeight: 100,
     alignItems: 'center',
   },
+  lyrics: { color: 'lightgray', fontSize: 16, lineHeight: 24, marginVertical: 10 },
   full_title: {
     fontSize: 18, textAlign: 'center', color: 'white',
   },
