@@ -1,109 +1,88 @@
+import {useEffect, useState} from 'react';
 import {
   ActivityIndicator,
-  Dimensions,
   Image,
-  ImageBackground,
   Linking,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  useWindowDimensions,
-  View,
 } from 'react-native';
-import Icon from 'react-native-vector-icons/Fontisto';
-import RenderHTML from 'react-native-render-html';
-import { useEffect, useState } from 'react';
+import Icon from 'react-native-vector-icons/Ionicons';
 
-import { ArtistLeaderBoard, ArtistSocialMedia } from '../../components';
-import { artistService } from '../../services';
+import imageTom from '../../assets/TomMacDonald.jpg';
+import {ErrorView} from '../../components';
+import {artist, channelUrl} from '../../configs';
+import {musicService} from '../../services';
 
-const id = 1191624;
+const links = [
+  {title: 'YouTube', icon: 'logo-youtube', url: channelUrl},
+  {title: 'Apple Music', icon: 'musical-notes', url: artist.appleMusicUrl},
+  {title: 'Wikipedia', icon: 'book', url: artist.wikiUrl},
+];
 
 export const Artist = () => {
+  const [biography, setBiography] = useState(null);
+  const [error, setError] = useState(null);
 
-  const [artist, setArtist] = useState({});
-  const [description, setDescription] = useState(null);
-
-  const { width } = useWindowDimensions();
-
-  useEffect(() => {
-    artistService.getDetails(id).then(({ data }) => setArtist(data.artist));
-  }, []);
-
-  const cutedDescription = {
-    html: artist?.description?.html.slice(0, 116) + '...',
+  const load = () => {
+    setError(null);
+    musicService.getBiography().then(setBiography).catch(setError);
   };
+
+  useEffect(load, []);
+
+  if (error) {
+    return <ErrorView message={'Could not load the artist'} onRetry={load} />;
+  }
+  if (!biography) {
+    return (
+      <ActivityIndicator size={'large'} color={'gray'} style={styles.loader} />
+    );
+  }
+
   return (
-    <>
-      {artist.description ? (
-        <ScrollView contentContainerStyle={styles.container}>
-          <ImageBackground source={{ uri: artist.header_image_url }} style={styles.image} resizeMode={'cover'}
-                           blurRadius={3}>
-            <Pressable onPress={() => Linking.openURL(artist.url)} style={styles.avatar_image_press}>
-              <Image source={{ uri: artist.image_url }}
-                     style={styles.avatar_image} />
-            </Pressable>
-          </ImageBackground>
+    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <Image source={imageTom} style={styles.image} />
+      <Text style={styles.name}>{artist.name}</Text>
+      <Text style={styles.biography}>{biography}</Text>
+      <Text style={styles.source}>Text: Wikipedia, CC BY-SA 4.0</Text>
 
-          <View style={styles.info}>
-            <Text style={styles.text}>{artist.name}</Text>
-            <Text style={{ fontSize: 16, color: 'lightgray', fontWeight: '600' }}>AKA: {artist.alternate_names}</Text>
-            <Text style={{ fontSize: 16, color: 'gray', fontWeight: '600' }}>{artist.followers_count} Followers</Text>
-          </View>
-
-          <View style={styles.description}>
-            <Text style={{ fontSize: 20, fontWeight: '500', color: 'gray' }}>About "{artist.name}"</Text>
-
-            {description === null ? (<>
-              <RenderHTML source={cutedDescription} contentWidth={width} baseStyle={{ fontSize: 20, color: 'gray' }} />
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' }}>
-                <Text style={{ fontSize: 18, color: '#255EC1' }}
-                      onPress={() => setDescription(artist.description)}>read more</Text>
-                <Icon size={10} name={'angle-dobule-right'} color={'#255EC1'}
-                      style={{ paddingLeft: 5, paddingTop: 4 }} />
-              </View>
-            </>) : (
-              <RenderHTML source={description} contentWidth={width} baseStyle={{ fontSize: 20, color: 'gray' }} />)}
-
-          </View>
-
-          <ArtistLeaderBoard id={id} />
-          <ArtistSocialMedia artist={artist} />
-        </ScrollView>) : (
-        <ActivityIndicator size={'large'} color={'gray'} style={{ flex: 1, backgroundColor: '#000' }} />)}
-    </>);
+      {links.map(({title, icon, url}) => (
+        <Pressable
+          key={title}
+          onPress={() => Linking.openURL(url).catch(() => {})}
+          style={styles.link}>
+          <Icon size={22} name={icon} color={'lightgray'} />
+          <Text style={styles.link_text}>{title}</Text>
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
 };
 
-
 const styles = StyleSheet.create({
-  container: {
-    backgroundColor: '#000', alignItems: 'center',
-  }, image: {
-    width: Dimensions.get('window').width + 200, height: 230, position: 'relative',
-  }, text: {
-    fontSize: 30, fontWeight: 'bold', color: 'white',
-  }, description: {
-    backgroundColor: 'white',
-    paddingLeft: 15,
-    paddingTop: 15,
-    paddingBottom: 15,
-    paddingRight: 10,
-    margin: 5,
-    flex: 1,
-    borderRadius: 5,
-    width: 370,
-    alignSelf: 'center',
-  }, backgroundVideo: {
-    height: Dimensions.get('window').height, width: Dimensions.get('window').width, opacity: 0.6,
+  loader: {flex: 1, backgroundColor: '#000'},
+  container: {backgroundColor: '#000'},
+  content: {alignItems: 'center', padding: 20},
+  image: {
+    width: 180,
+    height: 180,
+    borderRadius: 90,
+    borderWidth: 3,
+    borderColor: 'white',
   },
-  avatar_image_press: {
-    position: 'absolute', bottom: -75, left: Dimensions.get('window').width / 2 + 20, borderRadius: 75,
+  name: {color: 'white', fontSize: 30, fontWeight: 'bold', marginVertical: 15},
+  biography: {color: 'lightgray', fontSize: 17, lineHeight: 25},
+  source: {color: 'gray', alignSelf: 'flex-end', marginVertical: 12},
+  link: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'stretch',
+    backgroundColor: '#222',
+    borderRadius: 8,
+    marginTop: 10,
+    padding: 14,
   },
-  avatar_image: {
-    height: 150, width: 150, borderRadius: 75, borderWidth: 3, borderColor: 'white',
-  },
-  info: {
-    alignItems: 'center', marginTop: 86, marginBottom: 20,
-  },
+  link_text: {color: 'white', fontSize: 17, marginLeft: 12},
 });

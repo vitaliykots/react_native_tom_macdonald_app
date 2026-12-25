@@ -1,155 +1,179 @@
-import { ActivityIndicator, FlatList, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-import Icon2 from 'react-native-vector-icons/SimpleLineIcons';
+import {useNavigation} from '@react-navigation/native';
+import {useEffect, useState} from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import Icon from 'react-native-vector-icons/Fontisto';
-import { useEffect, useState } from 'react';
 
-import { artistService, searchService } from '../../services';
-import { Line } from '../../components/Line';
+import {ErrorView} from '../../components';
+import {musicService} from '../../services';
 
-const id = 1191624;
-
-export const Tracks = () => {
+const Track = ({song}) => {
   const navigation = useNavigation();
-  const [tracks, setTracks] = useState([]);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [name, setName] = useState(' ');
-  const [track, setTrack] = useState({});
-  const [typing, setTyping] = useState('');
-
-  useEffect(() => {
-    artistService.getSongs(id, currentPage).then(({ data }) => setTracks([...tracks, ...data.songs]));
-    searchService.getByName(name).then(({ data }) => setTrack(data));
-  }, [currentPage, name]);
-
-  const fetchMoreData = () => setCurrentPage(currentPage + 1);
-
-  const Track = (song) => {
-    return (
-      <View style={{ backgroundColor: 'black', flex: 1 }}>
-        <Pressable style={styles.child_container}
-                   onPress={() => navigation.navigate('TrackDetails', { trackId: song.id })}>
-          <Image source={{ uri: song.song_art_image_thumbnail_url }} style={styles.image} />
-
-          <View style={styles.text}>
-
-            {song.title.length > 23 ? (
-                <Text style={{ fontSize: 17, color: 'white' }}>{song.title.slice(0, 23)}...</Text>
-              ) :
-              (
-                <Text style={{ fontSize: 17, color: 'white' }}>{song.title}</Text>
-              )}
-
-            {song.artist_names.length > 23 ? (
-                <Text style={{ fontSize: 16, color: 'gray' }}>{song.artist_names.slice(0, 23)}... </Text>
-              ) :
-              (
-                <Text style={{ fontSize: 16, color: 'gray' }}>{song.artist_names} </Text>
-              )
-            }
-
-            <View style={styles.views}>
-              <Icon size={10} name={'eye'} color={'darkgray'} />
-              {song.stats?.pageviews > 0 ? (
-                  <Text
-                    style={{ color: 'darkgray', paddingLeft: 5 }}>{(song.stats?.pageviews / 1000).toFixed(1) + 'K'}</Text>
-                ) :
-                <Text style={{
-                  color: 'darkgray',
-                  paddingLeft: 5,
-                }}>0K</Text>}
-            </View>
-
-          </View>
-
-          <View style={styles.option_icon}>
-            <Icon2 size={18} name={'options-vertical'} style={{ color: 'gray' }} />
-          </View>
-
-        </Pressable>
-      </View>
-    );
-  };
-
-  const renderLoader = () => {
-    return (
-      <View style={styles.loader}>
-        <Line color={'rgba(255, 255, 255 ,0.4)'} />
-        <ActivityIndicator size={'large'} color={'#aaa'} />
-      </View>);
-  };
-
-  const filteredById = track?.hits?.filter(value => value.result.primary_artist.id === id);
 
   return (
-    <>
-      {tracks.length !== 0 ? (
-        <View style={styles.container}>
+    <Pressable
+      style={styles.track}
+      onPress={() => navigation.navigate('TrackDetails', {trackId: song.id})}>
+      <Image
+        source={{uri: song.thumbnail}}
+        style={styles.image}
+      />
+      <View style={styles.info}>
+        <Text style={styles.title} numberOfLines={1}>
+          {song.title}
+        </Text>
+        <Text style={styles.artist} numberOfLines={1}>
+          {song.artist}
+        </Text>
+        <Text style={styles.album} numberOfLines={1}>
+          {song.album}
+        </Text>
+      </View>
+    </Pressable>
+  );
+};
 
-          <View style={styles.search_bar}>
-            <Icon size={20} name={'search'} color={'white'} style={styles.search_close_icon} />
+export const Tracks = () => {
+  const [typing, setTyping] = useState('');
+  // Changing the request object starts a new load.
+  const [request, setRequest] = useState({name: '', page: 1});
+  const [tracks, setTracks] = useState([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-            <TextInput style={styles.input} defaultValue={name} value={typing}
-                       onSubmitEditing={(value) => setName(value.nativeEvent.text)}
-                       onChangeText={(value) => setTyping(value)}
-                       placeholder={'Search'} placeholderTextColor={'white'} />
+  useEffect(() => {
+    const {name, page} = request;
+    let isActual = true;
+    setIsLoading(true);
+    setError(null);
 
-            <Icon size={20} name={'close'} color={'white'} style={styles.search_close_icon} onPress={() => {
-              setName(' ');
+    const load = name
+      ? musicService.searchSongs(name).then(songs => ({songs, next: false}))
+      : musicService
+          .getSongs(page)
+          .then(songs => ({songs, next: songs.length > 0}));
+
+    load
+      .then(({songs, next}) => {
+        if (isActual) {
+          setTracks(prev => (page === 1 ? songs : [...prev, ...songs]));
+          setHasMore(next);
+        }
+      })
+      .catch(reason => isActual && setError(reason))
+      .then(() => isActual && setIsLoading(false));
+
+    return () => {
+      isActual = false;
+    };
+  }, [request]);
+
+  const search = name => {
+    setTracks([]);
+    setRequest({name: name.trim(), page: 1});
+  };
+
+  const loadMore = () => {
+    if (hasMore && !isLoading && !error) {
+      setRequest({...request, page: request.page + 1});
+    }
+  };
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.search_bar}>
+        <Icon size={18} name={'search'} color={'white'} />
+        <TextInput
+          style={styles.input}
+          value={typing}
+          onChangeText={setTyping}
+          onSubmitEditing={() => search(typing)}
+          returnKeyType={'search'}
+          placeholder={'Search'}
+          placeholderTextColor={'lightgray'}
+        />
+        {typing !== '' && (
+          <Icon
+            size={16}
+            name={'close'}
+            color={'white'}
+            onPress={() => {
               setTyping('');
-            }} />
-          </View>
+              search('');
+            }}
+          />
+        )}
+      </View>
 
-          {filteredById?.length !== 0 ? (
-            <FlatList data={filteredById} renderItem={({ item }) => <Track
-              song_art_image_thumbnail_url={item.result.song_art_image_thumbnail_url} title={item.result.title}
-              id={item.result.id} stats={item.result.stats}
-              artist_names={item.result.artist_names}
-            />}
-            />) : (<FlatList data={tracks}
-                             renderItem={({ item }) => <Track
-                               song_art_image_thumbnail_url={item.song_art_image_thumbnail_url}
-                               title={item.title} id={item.id} stats={item.stats} artist_names={item.artist_names}
-                             />}
-                             keyExtractor={(song, index) => index}
-                             ListFooterComponent={renderLoader}
-                             onEndReached={fetchMoreData}
-                             onEndReachedThreshold={0}
-          />)}
-
-        </View>
-      ) : <ActivityIndicator size={'large'} color={'gray'} style={{ backgroundColor: '#000', flex: 1 }} />}
-    </>);
+      {error && !tracks.length ? (
+        <ErrorView
+          message={'Could not load the tracks'}
+          onRetry={() => setRequest({...request})}
+        />
+      ) : (
+        <FlatList
+          data={tracks}
+          keyExtractor={(song, index) => `${song.id}-${index}`}
+          renderItem={({item}) => <Track song={item} />}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.5}
+          ListEmptyComponent={
+            isLoading ? null : <Text style={styles.empty}>Nothing found</Text>
+          }
+          ListFooterComponent={
+            isLoading ? (
+              <ActivityIndicator
+                size={'large'}
+                color={'gray'}
+                style={styles.loader}
+              />
+            ) : error ? (
+              <Text
+                style={styles.retry}
+                onPress={() => setRequest({...request})}>
+                Could not load more. Tap to try again
+              </Text>
+            ) : null
+          }
+        />
+      )}
+    </View>
+  );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  container: {flex: 1, backgroundColor: 'black'},
+  search_bar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#333',
+    borderRadius: 5,
+    margin: 8,
+    paddingHorizontal: 12,
+  },
+  input: {
     flex: 1,
-    backgroundColor: 'black',
-  }, child_container: {
-    flexDirection: 'row',
-    position: 'relative',
-    marginTop: 15,
-  }, image: {
-    height: 80, width: 80, marginLeft: 5, borderRadius: 2,
+    fontSize: 17,
+    paddingVertical: 8,
+    marginLeft: 8,
+    color: 'white',
   },
-  text: { marginLeft: 10, marginTop: 3, marginBottom: 5 },
-  loader: {
-    marginVertical: 16, alignItems: 'center',
-  }, search_bar: {
-    backgroundColor: 'gray',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginLeft: 5, marginRight: 5, marginTop: 5,
-  }, search_close_icon: {
-    marginTop: 15, marginHorizontal: 10,
-  }, input: {
-    flex: 1, fontSize: 18, paddingVertical: 10, color: 'white',
-  },
-  views: {
-    flexDirection: 'row', alignItems: 'center', paddingTop: 10,
-  },
-  option_icon: {
-    position: 'absolute', right: 15, top: 30,
-  },
+  track: {flexDirection: 'row', marginTop: 15, paddingHorizontal: 8},
+  image: {height: 80, width: 80, borderRadius: 2},
+  info: {flex: 1, marginLeft: 10, marginTop: 3},
+  title: {fontSize: 17, color: 'white'},
+  artist: {fontSize: 16, color: 'gray'},
+  album: {fontSize: 14, color: 'darkgray', paddingTop: 6},
+  loader: {margin: 20},
+  empty: {color: 'gray', fontSize: 16, textAlign: 'center', margin: 40},
+  retry: {color: 'lightblue', textAlign: 'center', padding: 20},
 });
